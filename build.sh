@@ -20,7 +20,7 @@ python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
 python -m pip install --no-cache-dir --only-binary=:all: --no-compile --requirement requirements.txt --target build
 cp handler.py build/
 PYTHONPYCACHEPREFIX=/tmp/lambda-pycache python -m compileall -q build
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=build python -c "import bcrypt, jwt, psycopg2; assert bcrypt.__version__ == \"5.0.0\"; assert jwt.__version__ == \"2.15.1\"; assert psycopg2.__version__.startswith(\"2.9.13\"); print(\"Imports e versões: bcrypt=%s PyJWT=%s psycopg2=%s\" % (bcrypt.__version__, jwt.__version__, psycopg2.__version__))"
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=build python -c "import bcrypt, boto3, jwt; assert bcrypt.__version__ == \"5.0.0\"; assert boto3.__version__ == \"1.44.13\"; assert jwt.__version__ == \"2.15.1\"; print(\"Imports e versões: bcrypt=%s boto3=%s PyJWT=%s\" % (bcrypt.__version__, boto3.__version__, jwt.__version__))"
 python scripts/create_lambda_zip.py build lambda.zip
 python -m zipfile -t lambda.zip'
 

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import jwt
-import psycopg2
+from botocore.exceptions import ClientError
 
 from handler import _find_user_by_document, _generate_token, lambda_handler
 
@@ -15,6 +15,8 @@ class LambdaHandlerTest(unittest.TestCase):
     def setUpClass(cls):
         os.environ["JWT_SECRET"] = "test-secret"
         os.environ["JWT_EXPIRES_IN_SECONDS"] = "3600"
+        os.environ["AUTH_CPF_HMAC_SECRET"] = "test-hmac-secret"
+        os.environ["AUTH_DYNAMODB_TABLE"] = "autoflow-users"
 
     @staticmethod
     def gateway_event(body, encoded=False):
@@ -40,9 +42,9 @@ class LambdaHandlerTest(unittest.TestCase):
         user = {
             "usuario_id": 1,
             "cpf_cnpj": "52998224725",
-            "senha": "hash",
+            "password_hash": "hash",
             "role": "CLIENTE",
-            "cliente_status": "ATIVO",
+            "status": "ACTIVE",
         }
 
         with patch("handler._find_user_by_document", return_value=user) as find_user, patch(
@@ -64,9 +66,9 @@ class LambdaHandlerTest(unittest.TestCase):
     def test_deve_aceitar_evento_direto_com_contrato_atual_do_frontend(self):
         user = {
             "cpf_cnpj": "52998224725",
-            "senha": "hash",
+            "password_hash": "hash",
             "role": "CLIENTE",
-            "cliente_status": "ATIVO",
+            "status": "ACTIVE",
         }
         with patch("handler._find_user_by_document", return_value=user) as find_user, patch(
             "handler._password_matches", return_value=True
@@ -112,9 +114,9 @@ class LambdaHandlerTest(unittest.TestCase):
     def test_deve_retornar_401_para_senha_invalida(self):
         user = {
             "cpf_cnpj": "52998224725",
-            "senha": "hash",
+            "password_hash": "hash",
             "role": "CLIENTE",
-            "cliente_status": "ATIVO",
+            "status": "ACTIVE",
         }
         with patch("handler._find_user_by_document", return_value=user), patch(
             "handler._password_matches", return_value=False
@@ -144,12 +146,11 @@ class LambdaHandlerTest(unittest.TestCase):
         self.assertEqual(response["statusCode"], 400)
         find_user.assert_not_called()
 
-    def test_deve_rejeitar_cliente_inexistente(self):
+    def test_deve_rejeitar_credencial_sem_status(self):
         user = {
             "cpf_cnpj": "52998224725",
-            "senha": "hash",
+            "password_hash": "hash",
             "role": "CLIENTE",
-            "cliente_status": None,
         }
 
         with patch("handler._find_user_by_document", return_value=user), patch(
@@ -165,12 +166,12 @@ class LambdaHandlerTest(unittest.TestCase):
         self.assertEqual(response["statusCode"], 401)
         generate_token.assert_not_called()
 
-    def test_deve_rejeitar_cliente_inativo(self):
+    def test_deve_rejeitar_credencial_inativa(self):
         user = {
             "cpf_cnpj": "52998224725",
-            "senha": "hash",
+            "password_hash": "hash",
             "role": "CLIENTE",
-            "cliente_status": "INATIVO",
+            "status": "INACTIVE",
         }
 
         with patch("handler._find_user_by_document", return_value=user), patch(
@@ -189,9 +190,9 @@ class LambdaHandlerTest(unittest.TestCase):
     def test_deve_aceitar_cnpj_valido(self):
         user = {
             "cpf_cnpj": "11222333000181",
-            "senha": "hash",
+            "password_hash": "hash",
             "role": "CLIENTE",
-            "cliente_status": "ATIVO",
+            "status": "ACTIVE",
         }
 
         with patch("handler._find_user_by_document", return_value=user) as find_user, patch(
@@ -224,26 +225,31 @@ class LambdaHandlerTest(unittest.TestCase):
         self.assertEqual(claims["email"], "cliente@autoflow.com")
         self.assertEqual(expires_in, 3600)
 
-    def test_deve_consultar_status_do_cliente_ao_buscar_usuario(self):
-        connection = MagicMock()
-        cursor = connection.cursor.return_value.__enter__.return_value
-        cursor.fetchone.return_value = (
-            1,
-            "52998224725",
-            "cliente@autoflow.com",
-            "hash",
-            "CLIENTE",
-            "ATIVO",
+    def test_deve_consultar_dynamo_com_hmac_sha256_e_chave_cpfCnpj(self):
+        table = MagicMock()
+        table.get_item.return_value = {
+            "Item": {
+                "userId": "usr-12345",
+                "passwordHash": "bcrypt-hash",
+                "role": "CLIENTE",
+                "status": "ACTIVE",
+            }
+        }
+
+        with patch("handler._get_dynamodb_table", return_value=table):
+            user = _find_user_by_document("529.982.247-25")
+
+        self.assertEqual(user["usuario_id"], "usr-12345")
+        self.assertEqual(user["password_hash"], "bcrypt-hash")
+        self.assertEqual(user["status"], "ACTIVE")
+        table.get_item.assert_called_once_with(
+            Key={
+                "cpfCnpj": (
+                    "CPF#da0fb9840628d184b31e2a64546fadc5ec7241a737907fc01d9df470fcca9344"
+                )
+            },
+            ConsistentRead=True,
         )
-
-        with patch("handler._get_connection", return_value=connection):
-            user = _find_user_by_document("52998224725")
-
-        self.assertEqual(user["cliente_status"], "ATIVO")
-        query = cursor.execute.call_args.args[0]
-        self.assertIn("c.status", query)
-        self.assertIn("LEFT JOIN clientes", query)
-        connection.close.assert_called_once_with()
 
     def test_deve_retornar_400_para_json_invalido(self):
         response = lambda_handler(self.gateway_event("{"), None)
@@ -278,11 +284,20 @@ class LambdaHandlerTest(unittest.TestCase):
             "CPF/CNPJ ou senha inválidos.",
         )
 
-    def test_deve_retornar_500_quando_banco_falhar(self):
+    def test_deve_retornar_500_quando_dynamodb_falhar(self):
         canary = "sensitive-login-data-canary"
+        error = ClientError(
+            {
+                "Error": {
+                    "Code": "InternalServerError",
+                    "Message": canary,
+                }
+            },
+            "GetItem",
+        )
         with patch("builtins.print") as print_mock, patch(
             "handler._find_user_by_document",
-            side_effect=psycopg2.Error(canary),
+            side_effect=error,
         ):
             response = lambda_handler(
                 self.gateway_event(

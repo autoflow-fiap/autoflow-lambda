@@ -112,8 +112,7 @@ jobs:
       TF_VAR_terraform_state_bucket: ${{ vars.AWS_TERRAFORM_STATE_BUCKET }}
       TF_VAR_infra_state_key: ${{ vars.AWS_INFRA_STATE_KEY }}
       TF_VAR_rds_state_key: ${{ vars.AWS_RDS_STATE_KEY }}
-      TF_VAR_db_username: ${{ secrets.DATABASE_USERNAME }}
-      TF_VAR_db_password: ${{ secrets.DATABASE_PASSWORD }}
+      TF_VAR_auth_cpf_hmac_secret: ${{ secrets.AUTH_CPF_HMAC_SECRET }}
       TF_VAR_jwt_secret: ${{ secrets.JWT_SECRET }}
     steps:
       - uses: actions/checkout@v4
@@ -134,8 +133,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
-          DATABASE_USERNAME: ${{ secrets.DATABASE_USERNAME }}
-          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+          AUTH_CPF_HMAC_SECRET: ${{ secrets.AUTH_CPF_HMAC_SECRET }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
         shell: bash
@@ -144,7 +142,7 @@ jobs:
           for name in AWS_REGION AWS_EXPECTED_ACCOUNT_ID AWS_TERRAFORM_STATE_BUCKET AWS_TF_STATE_KEY AWS_INFRA_STATE_KEY AWS_RDS_STATE_KEY AWS_LAMBDA_EXECUTION_ROLE_ARN TERRAFORM_APPLY_APPROVAL_CONFIGURED; do
             [[ -n "${!name}" ]] || { echo "A Variable $name precisa ter valor no GitHub Environment selecionado." >&2; exit 1; }
           done
-          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN DATABASE_USERNAME DATABASE_PASSWORD JWT_SECRET TF_PLAN_ENCRYPTION_KEY; do
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AUTH_CPF_HMAC_SECRET JWT_SECRET TF_PLAN_ENCRYPTION_KEY; do
             [[ -n "${!name}" ]] || { echo "O Secret $name precisa ter valor no GitHub Environment selecionado." >&2; exit 1; }
           done
           test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_SESSION_TOKEN"
@@ -280,8 +278,7 @@ jobs:
       TF_VAR_terraform_state_bucket: ${{ vars.AWS_TERRAFORM_STATE_BUCKET }}
       TF_VAR_infra_state_key: ${{ vars.AWS_INFRA_STATE_KEY }}
       TF_VAR_rds_state_key: ${{ vars.AWS_RDS_STATE_KEY }}
-      TF_VAR_db_username: ${{ secrets.DATABASE_USERNAME }}
-      TF_VAR_db_password: ${{ secrets.DATABASE_PASSWORD }}
+      TF_VAR_auth_cpf_hmac_secret: ${{ secrets.AUTH_CPF_HMAC_SECRET }}
       TF_VAR_jwt_secret: ${{ secrets.JWT_SECRET }}
     steps:
       - uses: actions/checkout@v4
@@ -302,8 +299,7 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
-          DATABASE_USERNAME: ${{ secrets.DATABASE_USERNAME }}
-          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+          AUTH_CPF_HMAC_SECRET: ${{ secrets.AUTH_CPF_HMAC_SECRET }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           TF_PLAN_ENCRYPTION_KEY: ${{ secrets.TF_PLAN_ENCRYPTION_KEY }}
         shell: bash
@@ -312,7 +308,7 @@ jobs:
           for name in AWS_REGION AWS_EXPECTED_ACCOUNT_ID AWS_TERRAFORM_STATE_BUCKET AWS_TF_STATE_KEY AWS_INFRA_STATE_KEY AWS_RDS_STATE_KEY AWS_LAMBDA_EXECUTION_ROLE_ARN TERRAFORM_APPLY_APPROVAL_CONFIGURED; do
             [[ -n "${!name}" ]] || { echo "A Variable $name precisa ter valor no GitHub Environment selecionado." >&2; exit 1; }
           done
-          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN DATABASE_USERNAME DATABASE_PASSWORD JWT_SECRET TF_PLAN_ENCRYPTION_KEY; do
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AUTH_CPF_HMAC_SECRET JWT_SECRET TF_PLAN_ENCRYPTION_KEY; do
             [[ -n "${!name}" ]] || { echo "O Secret $name precisa ter valor no GitHub Environment selecionado." >&2; exit 1; }
           done
           test "$TERRAFORM_APPLY_APPROVAL_CONFIGURED" = true || { echo "Apply bloqueado: configure Required reviewers no Environment $TF_VAR_environment e TERRAFORM_APPLY_APPROVAL_CONFIGURED=true." >&2; exit 1; }

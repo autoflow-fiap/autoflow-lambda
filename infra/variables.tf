@@ -35,19 +35,15 @@ variable "lambda_name" {
   default = "autoflow-cpf-validator"
 }
 
-variable "db_name" {
-  type    = string
-  default = "autoflow_db"
-}
+variable "auth_cpf_hmac_secret" {
+  description = "Chave HMAC-SHA256 idêntica à configurada no backend."
+  type        = string
+  sensitive   = true
 
-variable "db_username" {
-  type      = string
-  sensitive = true
-}
-
-variable "db_password" {
-  type      = string
-  sensitive = true
+  validation {
+    condition     = length(trimspace(var.auth_cpf_hmac_secret)) >= 32
+    error_message = "auth_cpf_hmac_secret deve possuir pelo menos 32 caracteres."
+  }
 }
 
 variable "jwt_secret" {

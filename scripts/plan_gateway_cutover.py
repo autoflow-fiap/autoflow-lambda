@@ -49,8 +49,8 @@ def main():
         "environment": environment, "lambda_name": args.function.removesuffix("-homolog"),
         "terraform_state_bucket": args.bucket,
         "infra_state_key": args.infra_state_key, "rds_state_key": args.rds_state_key,
-        "db_name": values["DB_NAME"], "db_username": values["DB_USERNAME"],
-        "db_password": values["DB_PASSWORD"], "jwt_secret": values["JWT_SECRET"],
+        "auth_cpf_hmac_secret": values["AUTH_CPF_HMAC_SECRET"],
+        "jwt_secret": values["JWT_SECRET"],
         "jwt_expires_in_seconds": values.get("JWT_EXPIRES_IN_SECONDS", "3600"),
     }
     env.update({"TF_VAR_" + key: value for key, value in variables.items()})
