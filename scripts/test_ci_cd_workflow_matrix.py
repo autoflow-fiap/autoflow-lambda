@@ -73,8 +73,7 @@ class CiCdWorkflowMatrixTests(unittest.TestCase):
             "AWS_ACCESS_KEY_ID",
             "AWS_SECRET_ACCESS_KEY",
             "AWS_SESSION_TOKEN",
-            "DATABASE_USERNAME",
-            "DATABASE_PASSWORD",
+            "AUTH_CPF_HMAC_SECRET",
             "JWT_SECRET",
             "TF_PLAN_ENCRYPTION_KEY",
         )

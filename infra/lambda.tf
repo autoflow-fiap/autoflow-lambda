@@ -21,13 +21,24 @@ resource "aws_lambda_function" "cpf_validator" {
   environment {
     variables = {
       AUTOFLOW_ENVIRONMENT   = var.environment
-      DB_HOST                = data.terraform_remote_state.db.outputs.postgres_endpoint
-      DB_PORT                = tostring(data.terraform_remote_state.db.outputs.postgres_port)
-      DB_NAME                = var.db_name
-      DB_USERNAME            = var.db_username
-      DB_PASSWORD            = var.db_password
+      AUTH_DYNAMODB_TABLE    = data.terraform_remote_state.db.outputs.dynamodb_users_table_name
+      AUTH_CPF_HMAC_SECRET   = var.auth_cpf_hmac_secret
       JWT_SECRET             = var.jwt_secret
       JWT_EXPIRES_IN_SECONDS = tostring(var.jwt_expires_in_seconds)
     }
   }
+}
+
+resource "aws_iam_role_policy" "dynamodb_auth_lookup" {
+  name = "${var.lambda_name}-${var.environment}-dynamodb-auth-read"
+  role = basename(var.role_arn)
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["dynamodb:GetItem"]
+      Resource = data.terraform_remote_state.db.outputs.dynamodb_users_table_arn
+    }]
+  })
 }

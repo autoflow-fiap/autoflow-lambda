@@ -56,8 +56,7 @@ class PipelineResourceDiscoveryTests(unittest.TestCase):
                 "secrets.AWS_ACCESS_KEY_ID",
                 "secrets.AWS_SECRET_ACCESS_KEY",
                 "secrets.AWS_SESSION_TOKEN",
-                "secrets.DATABASE_USERNAME",
-                "secrets.DATABASE_PASSWORD",
+                "secrets.AUTH_CPF_HMAC_SECRET",
                 "secrets.JWT_SECRET",
             ):
                 self.assertIn(value, job)

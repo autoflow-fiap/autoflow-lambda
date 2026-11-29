@@ -1,7 +1,7 @@
 # Lambda de autenticação do AutoFlow
 
 Este repositório mantém a função AWS Lambda em Python 3.12 que autentica usuários por CPF/CNPJ e emite JWT HS256. A
-função consulta o RDS PostgreSQL; o backend Spring Boot valida o token e aplica autorização nas rotas de negócio.
+função consulta credenciais no DynamoDB; o backend Spring Boot valida o token e aplica autorização nas rotas de negócio.
 
 ## Papel na arquitetura
 
@@ -12,18 +12,18 @@ Lambda. O Terraform deste repositório gerencia a função e sua execução em r
 flowchart LR
   Browser[Navegador / Angular] -->|POST /auth/login| Gateway[API Gateway HTTP API v2]
   Gateway -->|AWS_PROXY — payload 2.0| Lambda[Lambda Python 3.12]
-  Lambda -->|consulta usuário, senha e status| DB[(RDS PostgreSQL)]
-  Lambda -->|HTTP 200 + JWT HS256 ou erro sem token| Gateway
-  Gateway -->|Resposta JSON| Browser
+  Lambda -->|consulta credencial por HMAC| Dynamo[(DynamoDB)]
+  Lambda -->|JWT HS256| Browser
   Browser -->|rotas de negócio + Bearer JWT| Gateway
   Gateway -->|VPC Link| ALB[ALB interno]
   ALB --> Backend[Spring Boot no EKS]
-  Backend -->|valida JWT e recarrega perfil/estado| DB
+  Backend -->|valida JWT e acessa dados| DB
+  DB[(RDS PostgreSQL)]
 ```
 
-A função normaliza e valida CPF/CNPJ, verifica a senha com BCrypt e consulta o usuário no PostgreSQL. Para o perfil
-`CLIENTE`, também exige cliente ativo. O backend revalida assinatura e claims e carrega o perfil atual do banco; a HTTP API
-não atua como JWT authorizer.
+A função normaliza e valida CPF/CNPJ, calcula `CPF#<HMAC-SHA256>` com a chave compartilhada com o backend, consulta o
+atributo de partição `cpfCnpj` no DynamoDB, verifica a senha com BCrypt e exige `status == ACTIVE`. O backend revalida
+assinatura e claims e carrega o perfil atual do banco; a HTTP API não atua como JWT authorizer.
 
 O contrato e exemplos estão no [guia OpenAPI](https://github.com/autoflow-fiap/autoflow/blob/develop/docs/openapi/README.md)
 e na [coleção Postman de autenticação](https://github.com/autoflow-fiap/autoflow/blob/develop/backend/postman/autoflow-serverless-auth.postman_collection.json).
@@ -67,6 +67,8 @@ remoto nem acessam a AWS.
   selecionado; configure Required reviewers e restrições de branch para proteger o deployment.
 - Configure proteção de branch em `develop` e `main` para exigir Pull Request e checks de CI.
 
-O fluxo depende dos States de VPC/EKS e RDS do mesmo ambiente, do bucket S3 configurado e da role de execução Lambda. A
-API Gateway é provisionada pelo root correspondente em `autoflow-infra`, na sequência descrita no
+O fluxo depende dos States de VPC/EKS e RDS do mesmo ambiente, do bucket S3 configurado e da role de execução Lambda.
+O state RDS também fornece o nome e ARN da tabela DynamoDB de credenciais. `autoflow-infra` configura um Gateway VPC
+Endpoint para o DynamoDB nas rotas privadas; o Security Group da Lambda permite saída HTTPS. A API Gateway é provisionada pelo
+root correspondente em `autoflow-infra`, na sequência descrita no
 [runbook de implantação](https://github.com/autoflow-fiap/autoflow-infra/blob/develop/docs/api-gateway/runbook.md).

@@ -1,12 +1,18 @@
 import base64
+import hashlib
+import hmac
 import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
+import boto3
 import jwt
-import psycopg2
+from botocore.exceptions import BotoCoreError, ClientError
+
+
+_DYNAMODB_TABLE = None
 
 
 def _response(status_code, body):
@@ -70,56 +76,40 @@ def _is_valid_document(document):
     return _is_valid_cpf(document) or _is_valid_cnpj(document)
 
 
-def _get_connection():
-    return psycopg2.connect(
-        host=os.environ["DB_HOST"],
-        port=os.getenv("DB_PORT", "5432"),
-        dbname=os.getenv("DB_NAME", "autoflow_db"),
-        user=os.environ["DB_USERNAME"],
-        password=os.environ["DB_PASSWORD"],
-        connect_timeout=5,
-    )
+def _get_dynamodb_table():
+    global _DYNAMODB_TABLE
+    if _DYNAMODB_TABLE is None:
+        _DYNAMODB_TABLE = boto3.resource("dynamodb").Table(
+            os.environ["AUTH_DYNAMODB_TABLE"]
+        )
+    return _DYNAMODB_TABLE
 
 
 def _find_user_by_document(cpf_cnpj):
-    connection = _get_connection()
+    normalized_document = _document_digits(cpf_cnpj)
+    secret = os.environ["AUTH_CPF_HMAC_SECRET"].encode("utf-8")
+    digest = hmac.new(
+        secret,
+        normalized_document.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
 
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT
-                    u.id,
-                    u.cpf_cnpj,
-                    u.email,
-                    u.senha,
-                    u.role,
-                    c.status
-                FROM usuarios u
-                LEFT JOIN clientes c
-                    ON regexp_replace(c.cpf_cnpj, '[^0-9]', '', 'g') =
-                       regexp_replace(u.cpf_cnpj, '[^0-9]', '', 'g')
-                WHERE regexp_replace(u.cpf_cnpj, '[^0-9]', '', 'g') = %s
-                """,
-                (cpf_cnpj,),
-            )
+    response = _get_dynamodb_table().get_item(
+        Key={"cpfCnpj": f"CPF#{digest}"},
+        ConsistentRead=True,
+    )
+    item = response.get("Item")
+    if not item:
+        return None
 
-            row = cursor.fetchone()
-
-            if not row:
-                return None
-
-            return {
-                "usuario_id": row[0],
-                "cpf_cnpj": _document_digits(row[1]),
-                "email": row[2],
-                "senha": row[3],
-                "role": row[4],
-                "cliente_status": row[5],
-            }
-
-    finally:
-        connection.close()
+    return {
+        "usuario_id": item.get("userId"),
+        "cpf_cnpj": normalized_document,
+        "email": item.get("email"),
+        "password_hash": item.get("passwordHash"),
+        "role": item.get("role"),
+        "status": item.get("status"),
+    }
 
 
 def _password_matches(password, password_hash):
@@ -161,11 +151,8 @@ def _generate_token(user):
     return token, expires_in
 
 
-def _is_active_client(user):
-    if user["role"] != "CLIENTE":
-        return True
-
-    return user.get("cliente_status") == "ATIVO"
+def _is_active_user(user):
+    return user.get("status") == "ACTIVE"
 
 
 def lambda_handler(event, context):
@@ -223,10 +210,7 @@ def lambda_handler(event, context):
                 },
             )
 
-        if not _password_matches(
-            senha,
-            user["senha"],
-        ):
+        if not _password_matches(senha, user.get("password_hash")):
             return _response(
                 401,
                 {
@@ -234,11 +218,11 @@ def lambda_handler(event, context):
                 },
             )
 
-        if not _is_active_client(user):
+        if not _is_active_user(user) or not user.get("role"):
             return _response(
                 401,
                 {
-                    "message": "CPF/CNPJ ou senha invÃ¡lidos."
+                    "message": "CPF/CNPJ ou senha inválidos."
                 },
             )
 
@@ -253,9 +237,8 @@ def lambda_handler(event, context):
             },
         )
 
-    except psycopg2.Error as error:
-
-        print("ERRO POSTGRES:", type(error).__name__)
+    except (BotoCoreError, ClientError) as error:
+        print("ERRO DYNAMODB:", type(error).__name__)
 
         return _response(
             500,

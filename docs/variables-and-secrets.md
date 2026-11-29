@@ -11,7 +11,7 @@ O workflow `.github/workflows/ci.yml` executa CI em Pull Requests para `develop`
 | Nome | Tipo / finalidade | Onde configurar; origem | CI / CD | Exemplo seguro | Consumidor; default/ausência |
 |---|---|---|---|---|---|
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Credenciais temporárias da mesma sessão AWS | Secrets separados em cada Environment; renovar em conjunto após expiração da sessão | Plan e Apply | Não aplicável | `.github/workflows/pipeline.yml`; obrigatórios e usados em `configure-aws-credentials`. |
-| `DATABASE_USERNAME`, `DATABASE_PASSWORD` | Credenciais de conexão Lambda ao PostgreSQL do ambiente | Secrets separados em cada Environment; apontam ao RDS daquele ambiente | Plan e Apply/runtime | Não aplicável | Workflow → `TF_VAR_db_username/password` → Lambda; sem defaults, sensíveis. |
+| `AUTH_CPF_HMAC_SECRET` | Chave HMAC-SHA256 usada para derivar a chave de consulta pelo CPF/CNPJ | Secret separado em cada Environment; deve ser idêntico ao `AUTH_CPF_HMAC_SECRET` configurado no backend | Plan e Apply/runtime | Não aplicável | Workflow → `TF_VAR_auth_cpf_hmac_secret`; obrigatório, sensível e mínimo 32 caracteres. |
 | `JWT_SECRET` | Chave HS256 usada pela Lambda para assinar JWT | Secret separado em cada Environment; deve ser igual a `AUTOFLOW_JWT_SECRET` da aplicação no mesmo ambiente | Plan e Apply/runtime | Não aplicável | Workflow → `TF_VAR_jwt_secret`; obrigatório, sem default; Terraform valida mínimo de 32 caracteres. |
 | `TF_PLAN_ENCRYPTION_KEY` | Chave que cifra o artifact Terraform Plan | Secret separado em cada GitHub Environment | Plan e Apply | Não aplicável | Obrigatório no Environment; usado por OpenPGP para criptografar antes do upload e descriptografar no Apply aprovado. Não versionar nem imprimir. |
 
@@ -57,8 +57,7 @@ O backend S3 e os data sources `terraform_remote_state` usam `allowed_account_id
 | `aws_allowed_account_ids` | Lista de contas autorizadas | Obrigatório; sem default; valida lista não vazia e IDs de 12 dígitos | Workflow deriva do `AWS_EXPECTED_ACCOUNT_ID` selecionado pelo Environment. |
 | `environment` | Nome ambiente Lambda | Opcional; `homolog`; aceita `homolog`/`production` no Terraform | `develop` define `homolog`; `main` define `production`. |
 | `lambda_name` | Nome base função | Opcional; `autoflow-cpf-validator` | Terraform. |
-| `db_name` | Nome DB | Opcional; `autoflow_db` | Terraform/runtime. |
-| `db_username`, `db_password` | Usuário e senha DB | Obrigatórios; sem defaults; sensíveis | Secrets `DATABASE_USERNAME/PASSWORD`. |
+| `auth_cpf_hmac_secret` | Chave HMAC-SHA256 para localizar credenciais no DynamoDB | Obrigatória; sem default; sensível; mínimo 32 caracteres | Secret `AUTH_CPF_HMAC_SECRET`; deve corresponder exatamente à chave configurada no backend. |
 | `jwt_secret` | Segredo HS256 | Obrigatório; sem default; sensível; mínimo 32 caracteres | Secret `JWT_SECRET`. |
 | `jwt_expires_in_seconds` | Duração JWT | Opcional; `3600`, deve ser > 0 | Terraform/runtime; handler tem fallback `3600`. |
 | `role_arn` | Role de execução | Opcional `null` no Terraform | GitHub `AWS_LAMBDA_EXECUTION_ROLE_ARN`; obrigatório operacionalmente no workflow. |
@@ -73,10 +72,15 @@ O backend S3 e os data sources `terraform_remote_state` usam `allowed_account_id
 
 | Nome | Tipo / finalidade | Onde configurar; origem | CI / CD | Exemplo seguro | Consumidor; default/ausência |
 |---|---|---|---|---|---|
-| `DB_HOST` | Variável de aplicação; host PostgreSQL | Variáveis de ambiente Lambda/local; output do state RDS | CI não; CD/runtime | `db.example.invalid` | `handler.py`; obrigatória, acesso direto `os.environ`. |
-| `DB_PORT`, `DB_NAME` | Variáveis de aplicação; porta e database | Runtime/local | CI não; CD/runtime | `5432`, `autoflow_db` | `handler.py`; defaults `5432`, `autoflow_db`. Terraform input `db_name` define o database. |
-| `DB_USERNAME`, `DB_PASSWORD` | Variáveis de aplicação; autenticação DB | Runtime derivado do Secret; local via ambiente seguro | CI não; CD/runtime | Não aplicável | `handler.py`; obrigatórias. GitHub usa `DATABASE_USERNAME/PASSWORD`, Terraform recebe `db_username/password` e configuração Lambda usa nomes `DB_*`. |
+| `AUTH_DYNAMODB_TABLE` | Nome da tabela de credenciais | Terraform lê `dynamodb_users_table_name` do state RDS | CD/runtime | `autoflow-users` | Handler usa `GetItem`; chave de partição obrigatória `cpfCnpj`. |
+| `AUTH_CPF_HMAC_SECRET` | Chave HMAC-SHA256 usada para gerar `CPF#<digest>` | Secret por Environment, recebido do backend | Plan, Apply e runtime | Não aplicável | Handler calcula HMAC-SHA256 sobre os dígitos normalizados e busca por `cpfCnpj`; obrigatório e deve corresponder exatamente ao segredo do backend. |
 | `JWT_SECRET`, `JWT_EXPIRES_IN_SECONDS` | Variáveis de aplicação; assinatura e duração JWT | Runtime Lambda/local seguro | CI não; CD/runtime | Não aplicável; `3600` | `handler.py`; segredo obrigatório, duração default `3600`; alinhamento de segredo com backend necessário. |
+
+O item consultado usa `cpfCnpj = "CPF#<HMAC-SHA256>"`, `passwordHash`, `role` e `status`; o handler só autentica credenciais com `status == "ACTIVE"`. A role de execução recebe uma policy inline limitada a `dynamodb:GetItem` na tabela configurada. O principal que aplica Terraform precisa poder ler e gerenciar essa policy IAM na role fornecida.
+
+Como a Lambda permanece em subnets privadas, `autoflow-infra` associa um Gateway VPC Endpoint para DynamoDB à route table privada, sem depender de NAT. O security group associado à Lambda precisa permitir saída HTTPS (443); o `lambda_security_group` de `autoflow-db` já permite essa saída.
+
+**Compatibilidade da tabela:** o atributo de chave de partição é `cpfCnpj` (String), compatível com a consulta da Lambda e os itens gravados pelo backend. O Terraform de `autoflow-db` substitui a tabela que usava `cpf_cnpj`; essa substituição remove os itens existentes, que precisam ser repovoados explicitamente pelo backend antes de os usuários existentes voltarem a autenticar.
 
 `ci.yml` executa os testes estáticos sem credenciais AWS. Em cada execução do Plan — push automático habilitado ou `workflow_dispatch` com `apply=false`/`apply=true` — `pipeline.yml` constrói o ZIP e publica o pacote imutável no prefixo `lambda-packages/sha256/` do bucket daquele Environment, usando escrita condicional (`If-None-Match: *`). O helper exige Versioning, confere checksum SHA-256 e registra o `VersionId`. A publicação do pacote é uma escrita no S3, mas não executa Apply nem atualiza a função. O Plan Terraform é criptografado antes do upload; Apply é exclusivo do dispatch com `apply=true` e aprovação independente. O job verifica integridade, Environment, run, attempt, commit, pacote, checksum, `VersionId` e fingerprint antes de aplicar exatamente o mesmo Plan. O artifact é retido por um dia; não se cria bucket nem recurso de pacote no State.
 
@@ -86,6 +90,6 @@ Permissões S3 mínimas a conceder ao principal usado pelos jobs Plan/Apply: `s3
 
 `lambda_package_key` usa o SHA-256 hexadecimal do mesmo ZIP cujo hash Base64 é enviado como `lambda_package_source_code_hash`. O script valida o objeto por checksum, tamanho e VersionId tanto antes do Plan quanto antes do Apply; se houver colisão de key com conteúdo diferente, versioning desabilitado ou expiração/ausência do objeto, o pipeline falha sem prosseguir.
 
-`DATABASE_USERNAME/PASSWORD` são os nomes dos GitHub Secrets; o workflow os mapeia para `db_username/password` e o Terraform configura `DB_USERNAME/PASSWORD` no runtime. O `JWT_SECRET` da Lambda deve ser idêntico ao `AUTOFLOW_JWT_SECRET` da aplicação no Environment correspondente. O nome da função é derivado de `lambda_name` e `environment`; não há configuração manual de nome nem dependência da conta AWS de origem.
+O `AUTH_CPF_HMAC_SECRET` da Lambda deve ser idêntico ao segredo usado pelo backend para criar os itens DynamoDB. O `JWT_SECRET` da Lambda deve ser idêntico ao `AUTOFLOW_JWT_SECRET` da aplicação no Environment correspondente. O nome da função é derivado de `lambda_name` e `environment`; não há configuração manual de nome nem dependência da conta AWS de origem.
 
 **Fontes:** `.github/workflows/pipeline.yml`, `infra/variables.tf`, `infra/lambda.tf`, `handler.py`, `build.sh`, `README.md`.
