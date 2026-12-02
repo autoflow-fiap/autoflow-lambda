@@ -32,6 +32,8 @@ detalham a configuração.
 
 ## Decisão e especificação de autenticação
 
+As [regras funcionais oficiais da Fase 4](https://github.com/autoflow-fiap/autoflow/blob/develop/docs/requisitos-funcionais-fase-4.md) e a [ADR-010](https://github.com/autoflow-fiap/autoflow/blob/develop/docs/adr/ADR-010-identidade-e-isolamento-filial.md) registram Atendimento como autoridade de contas, credenciais, perfis e vínculos de filial, com a Lambda reaproveitada por contrato interno autenticado. O código e acesso a dados descritos neste README permanecem a baseline implementada da Fase 3; o novo contrato e a identidade entre workloads ainda não foram implementados nem validados.
+
 A [ADR-001](docs/adr/ADR-001-autenticacao-serverless-jwt.md) registra as fronteiras de autenticação serverless e emissão
 de JWT; a [RFC-001](docs/rfc/RFC-001-autenticacao-serverless-jwt.md) detalha o fluxo, alternativas, riscos e critérios de
 validação. Esses documentos descrevem código e configuração versionados, não comprovam implantação ou estado atual da AWS.
