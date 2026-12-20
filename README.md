@@ -5,6 +5,8 @@ função consulta credenciais no DynamoDB; o backend Spring Boot valida o token 
 
 ## Papel na arquitetura
 
+### Baseline implementada da Fase 3
+
 `autoflow-infra` gerencia a Amazon API Gateway HTTP API v2, sua integração `AWS_PROXY` e a permissão de invocação da
 Lambda. O Terraform deste repositório gerencia a função e sua execução em rede privada.
 
@@ -31,6 +33,8 @@ O README de [integração com API Gateway](docs/api-gateway.md) e o [catálogo d
 detalham a configuração.
 
 ## Decisão e especificação de autenticação
+
+As [regras funcionais oficiais da Fase 4](https://github.com/autoflow-fiap/autoflow/blob/develop/docs/requisitos-funcionais-fase-4.md) e a [ADR-010](https://github.com/autoflow-fiap/autoflow/blob/develop/docs/adr/ADR-010-identidade-e-isolamento-filial.md) registram Atendimento como autoridade de contas, credenciais, perfis e vínculos de filial, com a Lambda reaproveitada por contrato interno autenticado com o serviço existente [autoflow-ordemservico](https://github.com/autoflow-fiap/autoflow-ordemservico). O código e acesso a dados descritos neste README permanecem a baseline implementada da Fase 3: a Lambda consulta o DynamoDB por HMAC, enquanto o backend do monólito valida o JWT e consulta seu RDS. No alvo F4, a Lambda valida identidade por contrato com Atendimento e não acessa diretamente banco de negócio; esse novo fluxo ainda não foi implementado nem validado.
 
 A [ADR-001](docs/adr/ADR-001-autenticacao-serverless-jwt.md) registra as fronteiras de autenticação serverless e emissão
 de JWT; a [RFC-001](docs/rfc/RFC-001-autenticacao-serverless-jwt.md) detalha o fluxo, alternativas, riscos e critérios de
