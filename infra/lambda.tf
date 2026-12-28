@@ -21,7 +21,7 @@ resource "aws_lambda_function" "cpf_validator" {
   environment {
     variables = {
       AUTOFLOW_ENVIRONMENT   = var.environment
-      AUTH_DYNAMODB_TABLE    = data.terraform_remote_state.db.outputs.dynamodb_users_table_name
+      AUTH_DYNAMODB_TABLE    = try(data.terraform_remote_state.db.outputs.dynamodb_users_table_name, "autoflow-users")
       AUTH_CPF_HMAC_SECRET   = var.auth_cpf_hmac_secret
       JWT_SECRET             = var.jwt_secret
       JWT_EXPIRES_IN_SECONDS = tostring(var.jwt_expires_in_seconds)
